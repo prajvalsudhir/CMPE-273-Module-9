@@ -54,27 +54,27 @@ curl http://127.0.0.1:5001/metrics
 $ curl -X POST http://127.0.0.1:5000/checkout \
     -H 'Content-Type: application/json' \
     -d '{"order_id": "order-101", "amount": 49.99}'
-{"status": "order_placed", "order_id": "order-101", "transaction_id": "txn-30f46978", "trace_id": "30f46978-88dc-46fc-a9e0-41e70b59bb6e"}
+{"status": "order_placed", "order_id": "order-101", "transaction_id": "txn-2d55f65e", "trace_id": "2d55f65e-0731-44ca-b8fa-53ede0144442"}
 
 Checkout log:
-[21:25:50] trace_id=30f46978-88dc-46fc-a9e0-41e70b59bb6e POST /checkout order_id=order-101 amount=49.99
-[21:25:50] trace_id=30f46978-88dc-46fc-a9e0-41e70b59bb6e checkout succeeded transaction_id=txn-30f46978 latency_ms=31.1
+[23:45:50] trace_id=2d55f65e-0731-44ca-b8fa-53ede0144442 POST /checkout order_id=order-101 amount=49.99
+[23:45:50] trace_id=2d55f65e-0731-44ca-b8fa-53ede0144442 checkout succeeded transaction_id=txn-2d55f65e latency_ms=31.3
 
 Payment log:
-[21:25:50] trace_id=30f46978-88dc-46fc-a9e0-41e70b59bb6e POST /pay order_id=order-101 amount=49.99 delay_s=0.0
-[21:25:50] trace_id=30f46978-88dc-46fc-a9e0-41e70b59bb6e payment succeeded latency_ms=0.2
+[23:45:50] trace_id=2d55f65e-0731-44ca-b8fa-53ede0144442 POST /pay order_id=order-101 amount=49.99 delay_s=0.0
+[23:45:50] trace_id=2d55f65e-0731-44ca-b8fa-53ede0144442 payment succeeded latency_ms=0.1
 
 Checkout /metrics:
-{"requests_total": 1, "success_count": 1, "failure_count": 0, "total_latency_ms": 31.1, "avg_latency_ms": 31.1}
+{"requests_total": 1, "success_count": 1, "failure_count": 0, "total_latency_ms": 31.3, "avg_latency_ms": 31.3}
 ```
 
-The same trace ID (`30f46978-...`) appears in the response and in both services' logs.
+The same trace ID (`2d55f65e-...`) appears in the response and in both services' logs.
 
 ![Success](screenshots/success.png)
 
 ## Failure test
 
-Stop the existing Payment process first (Ctrl+C in Terminal 1), then restart it with a 5s delay, longer than Checkout's 2s timeout:
+Stop the existing Payment process first (Ctrl+C in Terminal 1), then restart it with a 5s delay, longer than Checkout's 2s timeout. Checkout is not restarted, so its counters below are cumulative across the success and failure requests.
 
 ```bash
 PAYMENT_DELAY_SECONDS=5 python3 payment_service.py
@@ -82,54 +82,55 @@ PAYMENT_DELAY_SECONDS=5 python3 payment_service.py
 
 ```
 $ PAYMENT_DELAY_SECONDS=5 python3 payment_service.py
-$ curl -X POST http://127.0.0.1:5000/checkout \
+$ curl -s -w '\nHTTP %{http_code} time=%{time_total}s\n' \
+    -X POST http://127.0.0.1:5000/checkout \
     -H 'Content-Type: application/json' \
     -d '{"order_id": "order-102", "amount": 19.99}'
-{"status": "payment_timeout", "error": "timeout", "trace_id": "2b2c942c-1d0a-47c7-9584-774ccb43d30f"}
-HTTP 504 time=2.032196s
+{"status": "payment_timeout", "error": "timeout", "trace_id": "8833f1d9-6ff1-41b6-b1fe-6f6a3e7d08b5"}
+HTTP 504 time=2.004974s
 
 Checkout log:
-[21:25:55] trace_id=2b2c942c-1d0a-47c7-9584-774ccb43d30f POST /checkout order_id=order-102 amount=19.99
-[21:25:57] trace_id=2b2c942c-1d0a-47c7-9584-774ccb43d30f ERROR payment failed reason=timeout latency_ms=2030.6
+[23:45:53] trace_id=8833f1d9-6ff1-41b6-b1fe-6f6a3e7d08b5 POST /checkout order_id=order-102 amount=19.99
+[23:45:55] trace_id=8833f1d9-6ff1-41b6-b1fe-6f6a3e7d08b5 ERROR payment failed reason=timeout latency_ms=2003.4
 
 Payment log:
-[21:25:55] trace_id=2b2c942c-1d0a-47c7-9584-774ccb43d30f POST /pay order_id=order-102 amount=19.99 delay_s=5.0
-[21:26:00] trace_id=2b2c942c-1d0a-47c7-9584-774ccb43d30f payment succeeded latency_ms=5000.3
+[23:45:53] trace_id=8833f1d9-6ff1-41b6-b1fe-6f6a3e7d08b5 POST /pay order_id=order-102 amount=19.99 delay_s=5.0
+[23:45:58] trace_id=8833f1d9-6ff1-41b6-b1fe-6f6a3e7d08b5 payment succeeded latency_ms=5000.4
 
 Checkout /metrics:
-{"requests_total": 1, "success_count": 0, "failure_count": 1, "total_latency_ms": 2030.6, "avg_latency_ms": 2030.6}
+{"requests_total": 2, "success_count": 1, "failure_count": 1, "total_latency_ms": 2034.7, "avg_latency_ms": 1017.4}
 Checkout /health: {"status": "ok", "service": "checkout"}
 ```
 
-Checkout detected the timeout at 2.03s and returned HTTP 504, while staying up (`/health` ok). The trace ID `2b2c942c-...` follows the request across both services: Payment logged the same ID, and finished at 5000.3ms, after Checkout had already given up.
+Checkout detected the timeout at 2.00s and returned HTTP 504, while staying up (`/health` ok). The trace ID `8833f1d9-...` follows the request across both services: Payment logged the same ID, and finished at 5000.4ms, after Checkout had already given up. The error rate after this request is 1 in 2 (50%).
 
 ![Failure](screenshots/failure.png)
 
 ## Recovery
 
-Stop the existing Payment process first (Ctrl+C in Terminal 1), then restart it with the delay removed (`PAYMENT_DELAY_SECONDS=0`):
+Stop the existing Payment process first (Ctrl+C in Terminal 1), then restart it with the delay removed (`PAYMENT_DELAY_SECONDS=0`). Checkout is not restarted.
 
 ```
 $ PAYMENT_DELAY_SECONDS=0 python3 payment_service.py
 $ curl -X POST http://127.0.0.1:5000/checkout \
     -H 'Content-Type: application/json' \
     -d '{"order_id": "order-103", "amount": 29.99}'
-{"status": "order_placed", "order_id": "order-103", "transaction_id": "txn-f9323edb", "trace_id": "f9323edb-8c45-4be4-baf0-a34b33b3fdf5"}
+{"status": "order_placed", "order_id": "order-103", "transaction_id": "txn-fb82bf67", "trace_id": "fb82bf67-0aca-4a2b-b352-1ba3ef70d6d9"}
 $ curl -X POST http://127.0.0.1:5000/checkout \
     -H 'Content-Type: application/json' \
     -d '{"order_id": "order-104", "amount": 9.99}'
-{"status": "order_placed", "order_id": "order-104", "transaction_id": "txn-ba639a2b", "trace_id": "ba639a2b-2cd1-43dd-997c-cb231681f5b0"}
+{"status": "order_placed", "order_id": "order-104", "transaction_id": "txn-78178e5d", "trace_id": "78178e5d-f337-41d0-b99a-8edb514b6321"}
 
 Checkout /metrics:
-{"requests_total": 2, "success_count": 2, "failure_count": 0, "total_latency_ms": 34.0, "avg_latency_ms": 17.0}
+{"requests_total": 4, "success_count": 3, "failure_count": 1, "total_latency_ms": 2038.1, "avg_latency_ms": 509.5}
 Payment /metrics:
 {"requests_total": 2, "success_count": 2, "failure_count": 0, "total_latency_ms": 0.2, "avg_latency_ms": 0.1}
 ```
 
-Requests succeed again, failure count is back to 0, and average latency is back to normal (17.0ms, down from 2030.6ms during the failure).
+Requests succeed again. Checkout was not restarted, so its counters are cumulative: `failure_count` stays at 1, but the error rate fell from 1 in 2 (50%) to 1 in 4 (25%), and average latency fell from 1017.4ms to 509.5ms. Payment was restarted, so its own counters start fresh (2 requests, 0 failures).
 
 ![Recovery](screenshots/recovery.png)
 
 ## Reflection
 
-Logs, traces, and metrics help diagnose failures in a distributed system because each one answers a different question: logs show what happened in each service, the shared trace ID ties the same request together across services, and metrics show how often and how badly it is failing. In the failure test, the trace ID proved Checkout and Payment were handling the same request, the logs showed Checkout timing out while Payment was still working, and the metrics showed the error count rise and latency jump to 2030ms. Together they pointed to a slow downstream service rather than a broken Checkout, and the metrics confirmed the recovery once the delay was removed.
+Logs, traces, and metrics help diagnose failures in a distributed system because each one answers a different question: logs show what happened in each service, the shared trace ID ties the same request together across services, and metrics show how often and how badly it is failing. In the failure test, the trace ID proved Checkout and Payment were handling the same request, the logs showed Checkout timing out while Payment was still working, and the metrics showed the error count rise and average latency jump to 1017.4ms. Together they pointed to a slow downstream service rather than a broken Checkout, and the metrics confirmed the recovery once the delay was removed.
