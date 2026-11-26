@@ -1,0 +1,2 @@
+# Standard library only — no external dependencies.
+# Requires Python 3.10+.
