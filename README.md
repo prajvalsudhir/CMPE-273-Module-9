@@ -121,13 +121,19 @@ $ curl -X POST http://127.0.0.1:5000/checkout \
     -d '{"order_id": "order-104", "amount": 9.99}'
 {"status": "order_placed", "order_id": "order-104", "transaction_id": "txn-78178e5d", "trace_id": "78178e5d-f337-41d0-b99a-8edb514b6321"}
 
+Checkout log:
+[23:46:02] trace_id=fb82bf67-0aca-4a2b-b352-1ba3ef70d6d9 POST /checkout order_id=order-103 amount=29.99
+[23:46:02] trace_id=fb82bf67-0aca-4a2b-b352-1ba3ef70d6d9 checkout succeeded transaction_id=txn-fb82bf67 latency_ms=2.0
+[23:46:02] trace_id=78178e5d-f337-41d0-b99a-8edb514b6321 POST /checkout order_id=order-104 amount=9.99
+[23:46:02] trace_id=78178e5d-f337-41d0-b99a-8edb514b6321 checkout succeeded transaction_id=txn-78178e5d latency_ms=1.4
+
 Checkout /metrics:
 {"requests_total": 4, "success_count": 3, "failure_count": 1, "total_latency_ms": 2038.1, "avg_latency_ms": 509.5}
 Payment /metrics:
 {"requests_total": 2, "success_count": 2, "failure_count": 0, "total_latency_ms": 0.2, "avg_latency_ms": 0.1}
 ```
 
-Requests succeed again. Checkout was not restarted, so its counters are cumulative: `failure_count` stays at 1, but the error rate fell from 1 in 2 (50%) to 1 in 4 (25%), and average latency fell from 1017.4ms to 509.5ms. Payment was restarted, so its own counters start fresh (2 requests, 0 failures).
+Requests succeed again. Checkout was not restarted, so its counters are cumulative: `failure_count` stays at 1, but the error rate fell from 1 in 2 (50%) to 1 in 4 (25%), and average latency fell from 1017.4ms to 509.5ms. That cumulative average still includes the 2003.4ms timeout, so it falls slowly. The two recovery requests themselves took 2.0ms and 1.4ms: (2038.1 − 2034.7) / 2 = 1.7ms per request, so latency is back to normal. Payment was restarted, so its own counters start fresh (2 requests, 0 failures).
 
 ![Recovery](screenshots/recovery.png)
 
